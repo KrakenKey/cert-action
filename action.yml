@@ -36,9 +36,9 @@ inputs:
     required: false
     default: ''
   key-type:
-    description: 'Key type: rsa-2048, rsa-4096, ecdsa-p256, ecdsa-p384'
+    description: 'Key type for issue, and for renew with new-key: ecdsa-p384, ecdsa-p256, rsa-2048, rsa-3072, rsa-4096. rsa-3072 needs a krakenkey-cli release newer than v0.8.2'
     required: false
-    default: 'ecdsa-p256'
+    default: 'ecdsa-p384'
   subject-org:
     description: 'Organization (O) subject field'
     required: false
@@ -68,6 +68,10 @@ inputs:
     description: 'For renew: only renew when the certificate is inside the plan renewal window, otherwise leave it and set the renewed output to false. Safe for scheduled workflows. Needs krakenkey-cli v0.7.0 or later'
     required: false
     default: 'false'
+  new-key:
+    description: "For renew: renew with a newly generated private key (key-type) instead of the current one, and save the key to key-path and the CSR to csr-path together with the renewed certificate. Needs wait 'true' and a krakenkey-cli release newer than v0.8.2"
+    required: false
+    default: 'false'
   poll-interval:
     description: 'Poll interval when waiting (Go duration, e.g., 15s)'
     required: false
@@ -90,11 +94,11 @@ inputs:
     required: false
     default: './fullchain.pem'
   key-path:
-    description: 'Path to save the private key PEM (issue only)'
+    description: 'Path to save the private key PEM (issue, and renew with new-key)'
     required: false
     default: './key.pem'
   csr-path:
-    description: 'Path to save the CSR PEM (issue only)'
+    description: 'Path to save the CSR PEM (issue, and renew with new-key)'
     required: false
     default: './csr.pem'
 
@@ -147,10 +151,10 @@ outputs:
     description: 'Absolute path to the saved full chain PEM (leaf + intermediates)'
     value: ${{ steps.run.outputs.fullchain-path }}
   key-path:
-    description: 'Absolute path to the saved private key PEM (issue only)'
+    description: 'Absolute path to the saved private key PEM (issue, and renew with new-key)'
     value: ${{ steps.run.outputs.key-path }}
   csr-path:
-    description: 'Absolute path to the saved CSR PEM (issue only)'
+    description: 'Absolute path to the saved CSR PEM (issue, and renew with new-key)'
     value: ${{ steps.run.outputs.csr-path }}
 
 runs:
@@ -175,6 +179,7 @@ runs:
         INPUT_CERT_ID: ${{ inputs.cert-id }}
         INPUT_WAIT: ${{ inputs.wait }}
         INPUT_IF_DUE: ${{ inputs.if-due }}
+        INPUT_NEW_KEY: ${{ inputs.new-key }}
         INPUT_POLL_INTERVAL: ${{ inputs.poll-interval }}
         INPUT_POLL_TIMEOUT: ${{ inputs.poll-timeout }}
         INPUT_CERT_PATH: ${{ inputs.cert-path }}

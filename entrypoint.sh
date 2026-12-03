@@ -33,6 +33,45 @@ validate_inputs() {
       exit 1
       ;;
   esac
+
+  if new_key; then
+    if [[ "${INPUT_COMMAND}" != "renew" ]]; then
+      echo "::error::new-key is only used with the 'renew' command"
+      exit 1
+    fi
+    if [[ "${INPUT_WAIT:-true}" != "true" ]]; then
+      echo "::error::new-key needs wait: 'true'. The new key is saved only once the renewed certificate is ready."
+      exit 1
+    fi
+  fi
+}
+
+# Succeeds when the new-key input is true.
+new_key() {
+  local v="${INPUT_NEW_KEY:-false}"
+  [[ "${v,,}" == "true" ]]
+}
+
+# Fails the step when the installed CLI is too old for a feature: it checks
+# that the help text of a subcommand mentions a flag or value. $1 is what to
+# look for, $2 the input that needs it, the rest the subcommand.
+require_cli_support() {
+  local want="$1" input="$2" help
+  shift 2
+  help=$(krakenkey "$@" --help 2>&1 || true)
+  if [[ "${help}" != *"${want}"* ]]; then
+    echo "::error::${input} needs a newer krakenkey-cli than the one installed (cli-version: ${INPUT_CLI_VERSION:-latest}); '$*' does not support ${want}. Use a release newer than v0.8.2." >&2
+    exit 1
+  fi
+}
+
+# Prints path as an absolute path, relative to the current directory.
+abs_path() {
+  if [[ "$1" == /* ]]; then
+    printf '%s\n' "$1"
+  else
+    printf '%s/%s\n' "${PWD}" "${1#./}"
+  fi
 }
 
 # ── 2b. GitHub OIDC ──────────────────────────────────────────────
@@ -147,6 +186,9 @@ san_args() {
 }
 
 execute_issue() {
+  if [[ "${INPUT_KEY_TYPE}" == "rsa-3072" ]]; then
+    require_cli_support rsa-3072 "key-type rsa-3072" cert issue
+  fi
   local args=(
     --api-url "${INPUT_API_URL}"
     --output json
@@ -223,9 +265,29 @@ check_renewal_result() {
 }
 
 execute_renew() {
-  local result rc=0 renew_args=() workdir before_pem=""
+  local result rc=0 renew_args=() workdir before_pem="" key_out=""
   [[ "${INPUT_WAIT}" == "true" ]] && renew_args+=(--wait)
   [[ "${INPUT_IF_DUE:-false}" == "true" ]] && renew_args+=(--if-due)
+  # With new-key the CLI writes the key, CSR and certificate files itself,
+  # all at once and only after the renewal succeeded, so the key never
+  # mismatches the certificate. It runs in a scratch directory, so the
+  # paths are made absolute.
+  if new_key; then
+    require_cli_support --new-key new-key cert renew
+    if [[ "${INPUT_KEY_TYPE}" == "rsa-3072" ]]; then
+      require_cli_support rsa-3072 "key-type rsa-3072" cert renew
+    fi
+    key_out=$(abs_path "${INPUT_KEY_PATH}")
+    renew_args+=(
+      --new-key
+      --key-type "${INPUT_KEY_TYPE}"
+      --key-out "${key_out}"
+      --csr-out "$(abs_path "${INPUT_CSR_PATH}")"
+      --out "$(abs_path "${INPUT_CERT_PATH}")"
+      --chain-out "$(abs_path "${INPUT_CHAIN_PATH}")"
+      --fullchain-out "$(abs_path "${INPUT_FULLCHAIN_PATH}")"
+    )
+  fi
   # CLI v0.7.0+ saves ./<cn>.crt and friends after renew --wait. The action
   # downloads to its own output paths below, so run renew in a scratch
   # directory to keep those copies out of the workspace.
@@ -248,10 +310,15 @@ execute_renew() {
   echo "${result}"
   if [[ "${rc}" -ne 0 ]]; then
     echo "::error::krakenkey cert renew exited with code ${rc}" >&2
+    if [[ -n "${key_out}" && -e "${key_out}.pending" ]]; then
+      echo "::warning::The new private key was kept at ${key_out}.pending because KrakenKey may still finish the renewal with it, and KrakenKey may now hold its CSR. Files on a GitHub-hosted runner are gone when the job ends: run renew with new-key again (it makes another key) rather than renew without new-key, which could return a certificate for this key." >&2
+    fi
     exit "${rc}"
   fi
   if [[ "${INPUT_WAIT}" == "true" && "$(renew_outcome "${result}")" == "true" ]]; then
     check_renewal_result "${before_pem}" || exit 1
+    # The CLI already saved the key, CSR, certificate, chain and full chain.
+    [[ -n "${key_out}" ]] && return 0
   fi
 
   # With --wait the CLI prints the initial response ("renewing") and only
@@ -431,6 +498,9 @@ main() {
       echo "| **Command** | \`${INPUT_COMMAND}\` |"
       echo "| **Cert ID** | \`${INPUT_CERT_ID}\` |"
       echo "| **Status** | \`$(echo "${result}" | jq -r '.status // "—"')\` |"
+      if new_key; then
+        echo "| **New key** | \`${INPUT_KEY_TYPE}\` |"
+      fi
     } >> "${GITHUB_STEP_SUMMARY}"
   fi
 }

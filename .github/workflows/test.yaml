@@ -98,6 +98,24 @@ jobs:
             exit 1
           fi
 
+      - name: Test input validation (new-key without wait)
+        id: new-key-no-wait
+        continue-on-error: true
+        uses: ./
+        with:
+          api-key: 'kk_test_fake_key'
+          command: 'renew'
+          cert-id: '42'
+          new-key: 'true'
+          wait: 'false'
+
+      - name: Verify new-key without wait fails
+        run: |
+          if [ "${{ steps.new-key-no-wait.outcome }}" != "failure" ]; then
+            echo "Expected failure for new-key without wait"
+            exit 1
+          fi
+
   # Every push to main: download and renew (with if-due) a long-lived test
   # certificate on the staging API. This covers CLI install, auth, the API and
   # the outputs without issuing anything, so it doesn't use up the account's
@@ -193,7 +211,7 @@ jobs:
           api-key: ${{ secrets.KRAKENKEY_STAGING_API_KEY }}
           api-url: 'https://api-dev.krakenkey.io'
           domain: 'ci-test.krakenkey.io'
-          key-type: 'ecdsa-p256'
+          # No key-type: this checks the default (ecdsa-p384)
           auto-renew: 'false'
           cert-path: './test-cert.pem'
           key-path: './test-key.pem'
@@ -206,6 +224,9 @@ jobs:
           test -f ./test-cert.pem
           test -f ./test-key.pem
           openssl x509 -in ./test-cert.pem -noout -subject
+          # The default key is ECDSA P-384, and the certificate uses it.
+          openssl pkey -in ./test-key.pem -noout -text | grep -q 'NIST CURVE: P-384'
+          test "$(openssl pkey -in ./test-key.pem -pubout)" = "$(openssl x509 -in ./test-cert.pem -noout -pubkey)"
 
       # Without this the account fills up to its active certificate limit.
       # Needs the certs:revoke scope on the API key.

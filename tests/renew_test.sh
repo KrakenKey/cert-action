@@ -134,6 +134,125 @@ else
   fail "CLI failure: exit ${rc}, stderr ${err}"
 fi
 
+# --- new-key ---------------------------------------------------------------
+# A fake CLI that knows --new-key (FAKE_HELP_NEW_KEY=1), writes the files
+# renew --new-key would write, and records its arguments.
+mkdir -p "${tmp}/bin3"
+cat > "${tmp}/bin3/krakenkey" <<'FAKE'
+#!/usr/bin/env bash
+if [[ " $* " == *" --help "* ]]; then
+  echo "Usage: krakenkey cert renew <id> [--if-due] [--wait] [flags]" >&2
+  [[ "${FAKE_HELP_NEW_KEY:-}" == "1" ]] && echo "      --new-key   Renew with a newly generated private key" >&2
+  [[ "${FAKE_HELP_NEW_KEY:-}" == "1" ]] && echo "      --key-type string   Key type for --new-key: ecdsa-p384, ecdsa-p256, rsa-2048, rsa-3072, rsa-4096" >&2
+  exit 0
+fi
+echo "$(pwd)|$*" >> "${FAKE_LOG}"
+if [[ " $* " == *" cert renew "* ]]; then
+  arg() { local prev="" a; for a in "${@:2}"; do [[ "${prev}" == "$1" ]] && { echo "${a}"; return; }; prev="${a}"; done; }
+  case "${FAKE_RENEWAL:-ok}" in
+    ok)
+      for f in --key-out --csr-out --out --chain-out --fullchain-out; do echo "new ${f}" > "$(arg "${f}" "$@")"; done
+      touch "${FAKE_STATE}/renewed"
+      echo '{"id":42,"status":"issued"}' ;;
+    not_due)
+      echo '{"id":42,"status":"issued","skipped":true,"reason":"not_due"}' ;;
+    timeout)
+      echo "pending key" > "$(arg --key-out "$@").pending"
+      echo '{"error":"timed out after 1m0s waiting for certificate 42"}' >&2
+      exit 1 ;;
+  esac
+elif [[ " $* " == *" cert show "* ]]; then
+  pem="OLD-LEAF"
+  [[ -e "${FAKE_STATE}/renewed" ]] && pem="NEW-LEAF"
+  jq -n --arg pem "${pem}" '{id: 42, status: "issued", crtPem: $pem}'
+elif [[ " $* " == *" cert download "* ]]; then
+  out=""; prev=""
+  for a in "$@"; do [[ "${prev}" == "--out" ]] && out="${a}"; prev="${a}"; done
+  echo downloaded > "${out}"
+fi
+FAKE
+chmod +x "${tmp}/bin3/krakenkey"
+
+run_new_key() {
+  FAKE_BIN="${tmp}/bin3" INPUT_COMMAND=renew INPUT_NEW_KEY=true INPUT_KEY_TYPE="${KEY_TYPE:-ecdsa-p384}" \
+    INPUT_CLI_VERSION=latest INPUT_KEY_PATH=./key.pem INPUT_CSR_PATH=certs/csr.pem \
+    run_renew "${1:-false}"
+}
+reset_new_key() {
+  : > "${tmp}/log"
+  rm -rf "${tmp}/workspace/"* "${tmp}/state/"*
+  mkdir -p "${tmp}/workspace/certs"
+}
+
+reset_new_key
+rc=0
+FAKE_HELP_NEW_KEY=1 run_new_key >/dev/null 2>&1 || rc=$?
+renew_line=$(grep " cert renew " "${tmp}/log" || true)
+if [[ "${rc}" -eq 0 ]]; then ok "new-key renewal succeeds"; else fail "new-key renewal exit ${rc}"; fi
+for want in "--new-key" "--key-type ecdsa-p384" "--key-out ${tmp}/workspace/key.pem" "--csr-out ${tmp}/workspace/certs/csr.pem" \
+            "--out ${tmp}/workspace/cert.pem" "--chain-out ${tmp}/workspace/chain.pem" "--fullchain-out ${tmp}/workspace/fullchain.pem" "--wait"; do
+  if [[ "${renew_line}" == *" ${want}"* ]]; then ok "new-key passes ${want%% *}"; else fail "new-key missing '${want}': ${renew_line}"; fi
+done
+if [[ "$(cat "${tmp}/workspace/key.pem" 2>/dev/null)" == "new --key-out" && "$(cat "${tmp}/workspace/fullchain.pem" 2>/dev/null)" == "new --fullchain-out" ]]; then
+  ok "new-key keeps the files the CLI wrote"
+else
+  fail "new-key files were replaced or missing"
+fi
+if ! grep -q " cert download " "${tmp}/log"; then ok "new-key does not download over the CLI's files"; else fail "new-key downloaded: $(grep " cert download " "${tmp}/log")"; fi
+
+reset_new_key
+rc=0
+FAKE_HELP_NEW_KEY=1 KEY_TYPE=rsa-3072 run_new_key >/dev/null 2>&1 || rc=$?
+if [[ "${rc}" -eq 0 && "$(grep " cert renew " "${tmp}/log")" == *"--key-type rsa-3072"* ]]; then ok "new-key passes rsa-3072"; else fail "new-key rsa-3072: exit ${rc}"; fi
+
+# Not due: nothing is rotated, and the current certificate is downloaded as before.
+reset_new_key
+out=$(FAKE_HELP_NEW_KEY=1 FAKE_RENEWAL=not_due run_new_key true 2>/dev/null)
+if [[ "$(renew_outcome "${out}")" == "false" && -f "${tmp}/workspace/cert.pem" && ! -e "${tmp}/workspace/key.pem" ]]; then
+  ok "new-key not due downloads the current certificate and writes no key"
+else
+  fail "new-key not due: $(ls "${tmp}/workspace")"
+fi
+
+# A CLI that doesn't know --new-key: clear error, no renewal.
+reset_new_key
+rc=0
+err=$(run_new_key 2>&1 >/dev/null) || rc=$?
+if [[ "${rc}" -eq 1 && "${err}" == *"::error::new-key needs a newer krakenkey-cli"* ]] && ! grep -q " cert renew " "${tmp}/log"; then
+  ok "new-key with an old CLI fails before renewing"
+else
+  fail "new-key with an old CLI: exit ${rc}, ${err}"
+fi
+
+# The CLI kept the pending key (e.g. a timeout): warn about it.
+reset_new_key
+rc=0
+err=$(FAKE_HELP_NEW_KEY=1 FAKE_RENEWAL=timeout run_new_key 2>&1 >/dev/null) || rc=$?
+if [[ "${rc}" -eq 1 && "${err}" == *"::warning::The new private key was kept at ${tmp}/workspace/key.pem.pending"* ]]; then
+  ok "kept pending key is reported"
+else
+  fail "kept pending key: exit ${rc}, ${err}"
+fi
+
+# Input validation.
+validate() {
+  (
+    INPUT_API_KEY=kk_test INPUT_CERT_ID=42 INPUT_DOMAIN=example.com
+    INPUT_COMMAND="$1" INPUT_NEW_KEY="$2" INPUT_WAIT="$3"
+    validate_inputs
+  )
+}
+check_invalid() {
+  local desc="$1" want="$2" rc=0 err
+  shift 2
+  err=$(validate "$@" 2>&1) || rc=$?
+  if [[ "${rc}" -ne 0 && "${err}" == *"${want}"* ]]; then ok "${desc}"; else fail "${desc}: exit ${rc}, ${err}"; fi
+}
+check_invalid "new-key needs wait" "new-key needs wait" renew true false
+check_invalid "new-key only for renew" "new-key is only used with the 'renew' command" issue true true
+check_invalid "new-key TRUE is read as true" "new-key needs wait" renew TRUE false
+if validate renew false false >/dev/null 2>&1; then ok "renew without new-key and without wait is still valid"; else fail "renew without new-key rejected"; fi
+
 if [[ ${failures} -gt 0 ]]; then
   echo "${failures} failure(s)"
   exit 1
