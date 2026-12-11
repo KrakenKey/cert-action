@@ -6,13 +6,17 @@ Notable changes to the KrakenKey cert-action. Format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+---
+
+## [v1.5.0] — 2026-12-11
+
 ### Changed
 - `key-type` defaults to `ecdsa-p384` instead of `ecdsa-p256`. The NSA's December 2026 post-quantum advisory lists only P-384 and P-521 as curves to keep using for ECDSA; P-384 is the default as a precaution. Every krakenkey-cli release supports `ecdsa-p384`, so the default works with any `cli-version`. Set `key-type: ecdsa-p256` to keep issuing P-256 keys. Existing certificates keep their key until they are renewed with `new-key: true` or issued again.
 - README: renewals don't count toward the monthly certificate limit, and the Starter renewal window is 10 days. The `renew` section said otherwise.
 
 ### Added
-- `key-type: rsa-3072`. It needs a krakenkey-cli release newer than v0.8.2; with an older CLI the step fails with a message saying so before anything is requested.
-- `new-key` input for `renew`: renews with a newly generated private key of type `key-type` instead of the stored CSR, through krakenkey-cli `cert renew --new-key`, so an existing certificate can move to P-384 without issuing a new one. The key is saved to `key-path` and the CSR to `csr-path` together with the renewed certificate, chain and full chain, only after the renewal succeeded. Needs `wait: true` and a krakenkey-cli release newer than v0.8.2; the action checks the installed CLI first. If the CLI keeps the new key at `<key-path>.pending` (timeout, or a certificate that ended `failed`), the step prints a warning about it.
+- `key-type: rsa-3072`. It needs krakenkey-cli v0.9.0 or later; with an older CLI the step fails with a message saying so before anything is requested.
+- `new-key` input for `renew`: renews with a newly generated private key of type `key-type` instead of the stored CSR, through krakenkey-cli `cert renew --new-key`, so an existing certificate can move to P-384 without issuing a new one. The key is saved to `key-path` and the CSR to `csr-path` together with the renewed certificate, chain and full chain, only after the renewal succeeded. Needs `wait: true` and krakenkey-cli v0.9.0 or later; the action checks the installed CLI first. If the CLI keeps the new key at `<key-path>.pending` (timeout, or a certificate that ended `failed`), the step prints a warning about it.
 
 ---
 
