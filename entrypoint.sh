@@ -60,7 +60,7 @@ require_cli_support() {
   shift 2
   help=$(krakenkey "$@" --help 2>&1 || true)
   if [[ "${help}" != *"${want}"* ]]; then
-    echo "::error::${input} needs a newer krakenkey-cli than the one installed (cli-version: ${INPUT_CLI_VERSION:-latest}); '$*' does not support ${want}. Use a release newer than v0.8.2." >&2
+    echo "::error::${input} needs a newer krakenkey-cli than the one installed (cli-version: ${INPUT_CLI_VERSION:-latest}); '$*' does not support ${want}. Use v0.9.0 or later." >&2
     exit 1
   fi
 }

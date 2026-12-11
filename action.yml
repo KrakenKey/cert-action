@@ -36,7 +36,7 @@ inputs:
     required: false
     default: ''
   key-type:
-    description: 'Key type for issue, and for renew with new-key: ecdsa-p384, ecdsa-p256, rsa-2048, rsa-3072, rsa-4096. rsa-3072 needs a krakenkey-cli release newer than v0.8.2'
+    description: 'Key type for issue, and for renew with new-key: ecdsa-p384, ecdsa-p256, rsa-2048, rsa-3072, rsa-4096. rsa-3072 needs krakenkey-cli v0.9.0 or later'
     required: false
     default: 'ecdsa-p384'
   subject-org:
@@ -69,7 +69,7 @@ inputs:
     required: false
     default: 'false'
   new-key:
-    description: "For renew: renew with a newly generated private key (key-type) instead of the current one, and save the key to key-path and the CSR to csr-path together with the renewed certificate. Needs wait 'true' and a krakenkey-cli release newer than v0.8.2"
+    description: "For renew: renew with a newly generated private key (key-type) instead of the current one, and save the key to key-path and the CSR to csr-path together with the renewed certificate. Needs wait 'true' and krakenkey-cli v0.9.0 or later"
     required: false
     default: 'false'
   poll-interval:

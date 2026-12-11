@@ -52,7 +52,7 @@ The repository's numeric id is pinned the first time a token is exchanged, so a 
 | `command` | Action to perform: `issue`, `renew`, or `download` | No | `issue` |
 | `domain` | Primary domain (CN) for the certificate | `issue` only | — |
 | `san` | Additional Subject Alternative Names (comma-separated) | No | `""` |
-| `key-type` | Key type for `issue`, and for `renew` with `new-key`: `ecdsa-p384`, `ecdsa-p256`, `rsa-2048`, `rsa-3072`, `rsa-4096`. `rsa-3072` needs a krakenkey-cli release newer than v0.8.2. See [Key types](#key-types) | No | `ecdsa-p384` |
+| `key-type` | Key type for `issue`, and for `renew` with `new-key`: `ecdsa-p384`, `ecdsa-p256`, `rsa-2048`, `rsa-3072`, `rsa-4096`. `rsa-3072` needs krakenkey-cli v0.9.0 or later. See [Key types](#key-types) | No | `ecdsa-p384` |
 | `subject-org` | Organization (O) subject field | No | `""` |
 | `subject-ou` | Organizational Unit (OU) subject field | No | `""` |
 | `subject-country` | Country (C, 2-letter ISO) subject field | No | `""` |
@@ -60,7 +60,7 @@ The repository's numeric id is pinned the first time a token is exchanged, so a 
 | `cert-id` | Certificate ID for `renew` or `download` commands | `renew`/`download` | — |
 | `wait` | Wait for issuance/renewal to complete | No | `true` |
 | `if-due` | For `renew`: only renew when the certificate is inside your plan's renewal window; otherwise leave it and set `renewed` to `false`. Use this for scheduled workflows. Needs CLI v0.7.0 or later | No | `false` |
-| `new-key` | For `renew`: renew with a newly generated private key (`key-type`) and save it to `key-path` with the renewed certificate. Needs `wait: true` and a krakenkey-cli release newer than v0.8.2. See [Renewing with a new key](#renewing-with-a-new-key) | No | `false` |
+| `new-key` | For `renew`: renew with a newly generated private key (`key-type`) and save it to `key-path` with the renewed certificate. Needs `wait: true` and krakenkey-cli v0.9.0 or later. See [Renewing with a new key](#renewing-with-a-new-key) | No | `false` |
 | `poll-interval` | Poll interval when waiting (Go duration, e.g., `15s`) | No | `15s` |
 | `poll-timeout` | Maximum time to wait (Go duration, e.g., `10m`) | No | `10m` |
 | `cert-path` | Path to save the leaf certificate PEM | No | `./cert.pem` |
@@ -137,7 +137,7 @@ A renewal normally reuses the certificate's stored CSR, so the private key stays
           ssh server 'systemctl reload nginx'
 ```
 
-The krakenkey-cli does the rotation (`cert renew --new-key`): it keeps the new key in `<key-path>.pending` until the renewal succeeded and the certificate is checked to use it, then puts the key and certificate files in place together. If the renewal fails while the current certificate is still valid, or `if-due` finds the certificate not due, no key is written, and KrakenKey keeps the current certificate and its CSR. `new-key` needs `wait: true` (the default), and a krakenkey-cli release newer than v0.8.2; the action checks the installed CLI and fails with a clear message if it is too old.
+The krakenkey-cli does the rotation (`cert renew --new-key`): it keeps the new key in `<key-path>.pending` until the renewal succeeded and the certificate is checked to use it, then puts the key and certificate files in place together. If the renewal fails while the current certificate is still valid, or `if-due` finds the certificate not due, no key is written, and KrakenKey keeps the current certificate and its CSR. `new-key` needs `wait: true` (the default), and krakenkey-cli v0.9.0 or later; the action checks the installed CLI and fails with a clear message if it is too old.
 
 If the step times out or the certificate ends `failed`, the CLI keeps the new key at `<key-path>.pending`, because KrakenKey may still finish the renewal with it, and the action prints a warning. On a GitHub-hosted runner that file is gone when the job ends. Run `renew` with `new-key: true` again: it makes another key and renews with it. Don't run `renew` without `new-key` in between, since KrakenKey may still hold the CSR of the lost key.
 
@@ -152,7 +152,7 @@ With `if-due: true`, a renewal that is already running (started by KrakenKey or 
 | `ecdsa-p384` | ECDSA P-384 | Default. Works with every krakenkey-cli release |
 | `ecdsa-p256` | ECDSA P-256 | The previous default; still supported |
 | `rsa-2048` | RSA 2048 | |
-| `rsa-3072` | RSA 3072 | Needs a krakenkey-cli release newer than v0.8.2 |
+| `rsa-3072` | RSA 3072 | Needs krakenkey-cli v0.9.0 or later |
 | `rsa-4096` | RSA 4096 | |
 
 Existing certificates keep their key: `renew` reuses the stored CSR. To move one to P-384, renew it once with `new-key: true` (see [Renewing with a new key](#renewing-with-a-new-key)), or issue a new certificate. Set `key-type: ecdsa-p256` to keep issuing P-256 keys.
@@ -389,7 +389,7 @@ jobs:
 | `ACME challenge delegation missing` | No `_acme-challenge` CNAME for one of the names on the certificate | Create the CNAME named in the error (see [ACME challenge delegation](#acme-challenge-delegation)), then request the certificate again |
 | `ACME challenge delegation mismatch` | The `_acme-challenge` CNAME points somewhere else | Change the CNAME to the target named in the error, then request the certificate again |
 | `Renewal of certificate <id> failed: <reason>. The current certificate is still in place` | The renewal failed in KrakenKey, and KrakenKey kept the current, still valid certificate. Nothing was downloaded | Fix the cause named in the message, then run `renew` again, or retry the certificate in the dashboard and fetch it with `command: download`. Without a retry, KrakenKey tries again on its own after about a day |
-| `new-key needs a newer krakenkey-cli than the one installed` | `new-key` (or `key-type: rsa-3072`) was set, but the installed krakenkey-cli doesn't support it | Use the latest CLI (`cli-version: latest`, the default) or pin a release newer than v0.8.2 |
+| `new-key needs a newer krakenkey-cli than the one installed` | `new-key` (or `key-type: rsa-3072`) was set, but the installed krakenkey-cli doesn't support it | Use the latest CLI (`cli-version: latest`, the default) or pin v0.9.0 or later |
 | `new-key needs wait: 'true'` | `new-key` with `wait: false` | Remove `wait: false`. The new key can only be saved once the renewed certificate is ready |
 | `timed out after 10m0s waiting for certificate <id>` | The action stopped waiting after `poll-timeout` (default `10m`). KrakenKey keeps working on the request. Issuance usually takes 2 to 5 minutes, and each extra name in `san` adds DNS validation time | For `issue`: raise `poll-timeout` (for example `20m`) and run again. The timed-out request still counts against your plan limits, and its private key stayed on the runner, so it can't be reused. For `renew`: don't run `renew` again (the API only renews certificates in `issued` state). Wait until the certificate shows as issued, then fetch it with `command: download` and the same `cert-id` |
 
