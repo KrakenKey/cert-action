@@ -1,0 +1,23 @@
+# Dependabot version updates. Options:
+# https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+#
+# Actions are pinned to a commit with the version in a comment on the same
+# line; Dependabot updates both. The entry covers the workflows and action.yml.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: thursday
+      time: "06:00"
+    # Actions have no per-semver cooldown.
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: ci
+    groups:
+      actions-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
