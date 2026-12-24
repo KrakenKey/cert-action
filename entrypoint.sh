@@ -145,7 +145,15 @@ download_cli() {
   esac
 
   if [[ "${version}" == "latest" ]]; then
-    version=$(curl -fsSL "https://api.github.com/repos/krakenkey/cli/releases/latest" | jq -r '.tag_name')
+    # The release page redirects to the newest tag. GitHub's API says the same,
+    # but refuses anonymous requests over 60 an hour per address, and hosted
+    # runners share theirs.
+    version=$(curl -fsS --retry 3 -o /dev/null -w '%{redirect_url}' "https://github.com/krakenkey/cli/releases/latest")
+    version="${version##*/}"
+    if [[ ! "${version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      echo "::error::Could not find the latest krakenkey-cli release. Try again, or set cli-version to a release such as v0.9.2."
+      exit 1
+    fi
     echo "::debug::Resolved latest CLI version: ${version}"
   fi
 
@@ -158,8 +166,8 @@ download_cli() {
   # and its directory comes first in PATH, so on a shared self-hosted runner
   # nobody else may be able to put a file there.
   dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/krakenkey-cli.XXXXXX")
-  curl -fsSL "${download_url}" -o "${dir}/${binary_name}"
-  curl -fsSL "${checksums_url}" -o "${dir}/checksums.txt"
+  curl -fsSL --retry 3 "${download_url}" -o "${dir}/${binary_name}"
+  curl -fsSL --retry 3 "${checksums_url}" -o "${dir}/checksums.txt"
 
   # Verify checksum
   (cd "${dir}" && grep "${binary_name}" checksums.txt | sha256sum -c -)
