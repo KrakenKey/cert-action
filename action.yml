@@ -15,7 +15,7 @@ inputs:
     required: false
     default: 'https://api.krakenkey.io'
   trust-id:
-    description: 'KrakenKey trust policy id, only needed when more than one policy trusts this repository'
+    description: 'Id of your KrakenKey trust policy, from the workflow the dashboard shows for it. Set it whenever api-key is empty: without it the job fails if another KrakenKey account trusts this repository too'
     required: false
     default: ''
   api-url:

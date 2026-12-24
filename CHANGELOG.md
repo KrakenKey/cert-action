@@ -6,6 +6,12 @@ Notable changes to the KrakenKey cert-action. Format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Fixed
+- When more than one trust policy matches the repository, the error says where to find the id to set as `trust-id`. It ended in an empty list before.
+
+### Documentation
+- `trust-id` is now part of the GitHub OIDC setup and example. Set it whenever the job uses no `api-key`, so the job always uses your own policy, even if another KrakenKey account trusts the same repository.
+
 ---
 
 ## [v1.5.0] — 2026-12-11

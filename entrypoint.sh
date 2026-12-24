@@ -114,9 +114,9 @@ resolve_api_key() {
       401) echo "::error::KrakenKey rejected the GitHub OIDC token (${message:-invalid token}). Check that oidc-audience matches the KrakenKey API." ;;
       # The API's messages have no final period; add one before the hint.
       403) message=${message:-No KrakenKey trust policy matches this repository}
-           echo "::error::${message%.}. Create one in the KrakenKey dashboard, or check its branch, tag and environment conditions." ;;
-      409) message=${message:-Several trust policies match this repository}
-           echo "::error::${message%.}. Set the trust-id input to one of: $(jq -r '.trustIds // [] | join(", ")' <<<"${body}" 2>/dev/null)" ;;
+           echo "::error::${message%.}. Create one in the KrakenKey dashboard, or check trust-id and the policy's branch, tag and environment conditions." ;;
+      # The API doesn't say which policies: some may belong to other accounts.
+      409) echo "::error::More than one KrakenKey trust policy matches this repository, possibly another account's. Set the trust-id input to the id of your policy: in the KrakenKey dashboard, under API Keys, GitHub Actions, choose Show workflow in the policy's menu." ;;
       *)   echo "::error::GitHub OIDC exchange failed with HTTP ${status}${message:+: ${message}}" ;;
     esac
     exit 1

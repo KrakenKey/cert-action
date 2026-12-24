@@ -22,7 +22,8 @@ Issue, renew, or download TLS certificates from [KrakenKey](https://krakenkey.io
 Leave out `api-key` and let the job request a GitHub OIDC token instead. The action exchanges it for a KrakenKey key that lasts 15 minutes, so there is no long-lived secret to store or rotate.
 
 1. In the KrakenKey dashboard, under **API Keys → GitHub Actions**, add a trust policy for the repository (`owner/name`). Optionally limit it to branches or tags (`refs/heads/main`, `refs/tags/v*`), a GitHub environment, scopes (for example **Certificate renewal**), and specific domains or certificates.
-2. Give the job permission to request the token:
+2. Copy the policy's id from the workflow the dashboard shows after you add it (**Show workflow** in the policy's menu shows it again). The id isn't a secret.
+3. Give the job permission to request the token, and set `trust-id`:
 
 ```yaml
 jobs:
@@ -34,12 +35,15 @@ jobs:
     steps:
       - uses: krakenkey/cert-action@v1
         with:
+          trust-id: 3f1c2b9e-7a54-4c1d-9b0e-2d8f6a5c4e31 # your policy's id
           command: renew
           cert-id: '42'
           if-due: 'true'
 ```
 
-The repository's numeric id is pinned the first time a token is exchanged, so a repository deleted and re-created under the same name is refused. Pull requests from forks never receive an OIDC token. If you trust a repository from more than one KrakenKey account, set `trust-id` to the policy's id.
+Always set `trust-id`. Any KrakenKey account can add a policy for a repository, and without `trust-id` the policies of all accounts are considered: the job fails when more than one matches, and uses another account's policy when only that one does.
+
+The repository's numeric id is pinned the first time a token is exchanged, so a repository deleted and re-created under the same name is refused. Pull requests from forks never receive an OIDC token.
 
 ## Inputs
 
@@ -47,7 +51,7 @@ The repository's numeric id is pinned the first time a token is exchanged, so a 
 |-------|-------------|----------|---------|
 | `api-key` | KrakenKey API key (starts with `kk_`). Store as `KRAKENKEY_API_KEY` in repository secrets. Leave empty to use GitHub OIDC. | No | `""` |
 | `oidc-audience` | Audience for the GitHub OIDC token when `api-key` is empty. Must match the KrakenKey API | No | `https://api.krakenkey.io` |
-| `trust-id` | Trust policy id, only needed when several KrakenKey trust policies match this repository | No | `""` |
+| `trust-id` | Id of your trust policy. Set it whenever `api-key` is empty; see [Without a stored API key](#without-a-stored-api-key-github-oidc) | With OIDC, recommended | `""` |
 | `api-url` | KrakenKey API base URL | No | `https://api.krakenkey.io` |
 | `command` | Action to perform: `issue`, `renew`, or `download` | No | `issue` |
 | `domain` | Primary domain (CN) for the certificate | `issue` only | — |

@@ -28,7 +28,7 @@ case "${FAKE_STATUS:-200}" in
   200) printf '%s\n200' '{"apiKey":"kk_short_lived","expiresAt":"2026-10-06T00:15:00.000Z","trustId":"t1","scopes":null}' ;;
   401) printf '%s\n401' '{"statusCode":401,"message":"Invalid GitHub OIDC token"}' ;;
   403) printf '%s\n403' '{"statusCode":403,"message":"No KrakenKey trust policy matches this repository, ref and environment"}' ;;
-  409) printf '%s\n409' '{"statusCode":409,"message":"Several trust policies match this repository; pass trust-id to choose one","trustIds":["t1","t2"]}' ;;
+  409) printf '%s\n409' '{"statusCode":409,"message":"More than one trust policy matches this repository"}' ;;
 esac
 FAKE
 chmod +x "${tmp}/bin/curl"
@@ -65,7 +65,7 @@ out=$(INPUT_API_KEY='' INPUT_TRUST_ID=t2 ACTIONS_ID_TOKEN_REQUEST_URL='https://g
 if [[ "$(cat "${tmp}/body")" == '{"token":"gh.oidc.jwt","trustId":"t2"}' ]]; then ok "sends trust-id when set"; else fail "trust-id body: $(cat "${tmp}/body")"; fi
 
 # Errors
-for case in "401:oidc-audience" "403:ref and environment. Create one in the KrakenKey dashboard" "409:trust-id input to one of: t1, t2"; do
+for case in "401:oidc-audience" "403:ref and environment. Create one in the KrakenKey dashboard" "403:check trust-id" "409:Set the trust-id input to the id of your policy: in the KrakenKey dashboard"; do
   code=${case%%:*}; want=${case#*:}
   out=$(FAKE_STATUS=${code} INPUT_API_KEY='' INPUT_TRUST_ID='' ACTIONS_ID_TOKEN_REQUEST_URL='https://gh.test/token?v=1' ACTIONS_ID_TOKEN_REQUEST_TOKEN=req run || true)
   if [[ "${out}" == *"${want}"* && "${out}" != *"KEY="* ]]; then ok "HTTP ${code} explained"; else fail "HTTP ${code}: ${out}"; fi
