@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Tests that failed downloads fail the step, using a fake krakenkey binary,
 # and that the CLI is installed in a private directory, using a fake curl.
+# Each case sets its own environment in a subshell, on purpose.
+# shellcheck disable=SC2030,SC2031
 set -euo pipefail
 
 # shellcheck source=entrypoint.sh
