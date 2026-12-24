@@ -6,6 +6,14 @@ Notable changes to the KrakenKey cert-action. Format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Fixed
+- `renew` and `download` fail the step when the certificate, chain or full chain can't be downloaded or written. A failed download was ignored, so the step could succeed while the files were missing, or while a new certificate was next to an old full chain. All three are now downloaded before any is written, and the CLI's error message is shown.
+- The CLI is installed in a new private directory under `RUNNER_TEMP`. It was unpacked in `/tmp`, which also came first in `PATH`, so on a self-hosted runner with other local users somebody else could place a program there that the action would run. GitHub-hosted runners were not affected.
+- When more than one trust policy matches the repository, the error says where to find the id to set as `trust-id`. It ended in an empty list before.
+
+### Documentation
+- `trust-id` is now part of the GitHub OIDC setup and example. Set it whenever the job uses no `api-key`, so the job always uses your own policy, even if another KrakenKey account trusts the same repository.
+
 ---
 
 ## [v1.5.0] — 2026-12-11
