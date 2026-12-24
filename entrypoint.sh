@@ -135,7 +135,7 @@ resolve_api_key() {
 # ── 3. Download CLI binary ───────────────────────────────────────
 download_cli() {
   local version="${INPUT_CLI_VERSION}"
-  local os arch binary_name download_url checksums_url
+  local os arch binary_name download_url checksums_url dir
 
   os=$(uname -s | tr '[:upper:]' '[:lower:]')
   arch=$(uname -m)
@@ -154,16 +154,21 @@ download_cli() {
   checksums_url="https://github.com/krakenkey/cli/releases/download/${version}/checksums.txt"
 
   echo "::group::Downloading krakenkey-cli ${version} (${os}/${arch})"
-  curl -fsSL "${download_url}" -o "/tmp/${binary_name}"
-  curl -fsSL "${checksums_url}" -o /tmp/checksums.txt
+  # A new directory only this user can write to: the CLI runs with the API key
+  # and its directory comes first in PATH, so on a shared self-hosted runner
+  # nobody else may be able to put a file there.
+  dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/krakenkey-cli.XXXXXX")
+  curl -fsSL "${download_url}" -o "${dir}/${binary_name}"
+  curl -fsSL "${checksums_url}" -o "${dir}/checksums.txt"
 
   # Verify checksum
-  (cd /tmp && grep "${binary_name}" checksums.txt | sha256sum -c -)
-  tar -xzf "/tmp/${binary_name}" -C /tmp krakenkey
-  chmod +x /tmp/krakenkey
+  (cd "${dir}" && grep "${binary_name}" checksums.txt | sha256sum -c -)
+  mkdir "${dir}/bin"
+  tar -xzf "${dir}/${binary_name}" -C "${dir}/bin" krakenkey
+  chmod +x "${dir}/bin/krakenkey"
   echo "::endgroup::"
 
-  export PATH="/tmp:${PATH}"
+  export PATH="${dir}/bin:${PATH}"
 }
 
 # ── 4. Execute command ───────────────────────────────────────────
@@ -294,7 +299,7 @@ execute_renew() {
   if [[ "${INPUT_WAIT}" == "true" ]]; then
     before_pem=$(jq -r '.crtPem // empty' <<<"$(show_cert "${INPUT_CERT_ID}")" 2>/dev/null || true)
   fi
-  workdir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/krakenkey-renew.XXXXXX")
+  workdir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/krakenkey-renew.XXXXXX") || exit 1
   # Capture output but never let a CLI failure abort before we can print it.
   # Under set -e, a plain result=$(...) exits on failure and the CLI's error
   # message (stdout in --output json mode) is lost with it.
@@ -327,54 +332,65 @@ execute_renew() {
   local status
   status=$(echo "${result}" | jq -r '.status' 2>/dev/null | head -n1 || true)
   if [[ "${INPUT_WAIT}" == "true" || "${status}" == "issued" ]]; then
-    KK_API_KEY="${INPUT_API_KEY}" krakenkey \
-      --api-url "${INPUT_API_URL}" \
-      --output json \
-      --no-color \
-      cert download "${INPUT_CERT_ID}" \
-      --out "${INPUT_CERT_PATH}" > /dev/null
-
-    KK_API_KEY="${INPUT_API_KEY}" krakenkey \
-      --api-url "${INPUT_API_URL}" \
-      --output json \
-      --no-color \
-      cert download "${INPUT_CERT_ID}" \
-      --format chain \
-      --out "${INPUT_CHAIN_PATH}" 2>/dev/null || true
-
-    KK_API_KEY="${INPUT_API_KEY}" krakenkey \
-      --api-url "${INPUT_API_URL}" \
-      --output json \
-      --no-color \
-      cert download "${INPUT_CERT_ID}" \
-      --format fullchain \
-      --out "${INPUT_FULLCHAIN_PATH}" 2>/dev/null || true
+    save_certificate || exit $?
   fi
 }
 
+# Downloads one form of the certificate ($1: cert, chain or fullchain) to $2.
+# The CLI's error message goes to stderr.
+download_format() {
+  KK_API_KEY="${INPUT_API_KEY}" krakenkey \
+    --api-url "${INPUT_API_URL}" \
+    --output json \
+    --no-color \
+    cert download "${INPUT_CERT_ID}" \
+    --format "$1" \
+    --out "$2" > /dev/null
+}
+
+# Saves the leaf, chain and full chain to the output paths. All of them are
+# downloaded before any is written, so a failed download can't leave a new
+# leaf next to an old chain. Returns the CLI's exit code on failure.
+#
+# This runs inside "result=$(...) || ...", where set -e has no effect: check
+# every step.
+save_certificate() {
+  local dir format dest err rc=0
+  dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/krakenkey-cert.XXXXXX") || return 1
+  for format in cert chain fullchain; do
+    err=$(download_format "${format}" "${dir}/${format}" 2>&1) || rc=$?
+    [[ -n "${err}" ]] && echo "${err}" >&2
+    if [[ "${rc}" -ne 0 && "${format}" == "chain" && "${err}" == *"no intermediate chain data"* ]]; then
+      # KrakenKey has no chain for it, so there is nothing to save.
+      echo "::warning::Certificate ${INPUT_CERT_ID} has no intermediate chain; ${INPUT_CHAIN_PATH} was not written." >&2
+      rc=0
+    elif [[ "${rc}" -eq 0 && ! -s "${dir}/${format}" ]]; then
+      rc=1
+    fi
+    if [[ "${rc}" -ne 0 ]]; then
+      echo "::error::Could not download certificate ${INPUT_CERT_ID} (${format}). The files at the output paths were not changed." >&2
+      break
+    fi
+  done
+
+  for format in cert chain fullchain; do
+    case "${format}" in
+      cert)      dest="${INPUT_CERT_PATH}" ;;
+      chain)     dest="${INPUT_CHAIN_PATH}" ;;
+      fullchain) dest="${INPUT_FULLCHAIN_PATH}" ;;
+    esac
+    if [[ "${rc}" -eq 0 && -s "${dir}/${format}" ]] && ! cat "${dir}/${format}" > "${dest}"; then
+      echo "::error::Could not write ${dest}." >&2
+      rc=1
+    fi
+    rm -f "${dir:?}/${format:?}"
+  done
+  rmdir "${dir}" || true
+  return "${rc}"
+}
+
 execute_download() {
-  KK_API_KEY="${INPUT_API_KEY}" krakenkey \
-    --api-url "${INPUT_API_URL}" \
-    --output json \
-    --no-color \
-    cert download "${INPUT_CERT_ID}" \
-    --out "${INPUT_CERT_PATH}"
-
-  KK_API_KEY="${INPUT_API_KEY}" krakenkey \
-    --api-url "${INPUT_API_URL}" \
-    --output json \
-    --no-color \
-    cert download "${INPUT_CERT_ID}" \
-    --format chain \
-    --out "${INPUT_CHAIN_PATH}" 2>/dev/null || true
-
-  KK_API_KEY="${INPUT_API_KEY}" krakenkey \
-    --api-url "${INPUT_API_URL}" \
-    --output json \
-    --no-color \
-    cert download "${INPUT_CERT_ID}" \
-    --format fullchain \
-    --out "${INPUT_FULLCHAIN_PATH}" 2>/dev/null || true
+  save_certificate || return $?
 
   # cert download prints where it saved the file, not the certificate, so
   # finish with the certificate itself for set_outputs (cert-id, status, and
@@ -474,6 +490,8 @@ main() {
   echo "::endgroup::"
 
   if [[ ${exit_code} -ne 0 ]]; then
+    # What the command printed before it failed
+    [[ -n "${result}" ]] && echo "${result}" >&2
     handle_error "${exit_code}"
   fi
 

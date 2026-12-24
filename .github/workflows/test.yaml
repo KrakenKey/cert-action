@@ -27,6 +27,8 @@ jobs:
         run: bash tests/renew_test.sh
       - name: github oidc
         run: bash tests/oidc_test.sh
+      - name: failed downloads and CLI install
+        run: bash tests/failed_download_test.sh
       - name: download command
         run: bash tests/download_test.sh
       - name: issue arguments
