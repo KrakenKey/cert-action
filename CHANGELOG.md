@@ -13,6 +13,7 @@ Notable changes to the KrakenKey cert-action. Format follows [Keep a Changelog](
 ### Fixed
 - `renew` and `download` fail the step when the certificate, chain or full chain can't be downloaded or written. A failed download was ignored, so the step could succeed while the files were missing, or while a new certificate was next to an old full chain. All three are now downloaded before any is written, and the CLI's error message is shown.
 - The CLI is installed in a new private directory under `RUNNER_TEMP`. It was unpacked in `/tmp`, which also came first in `PATH`, so on a self-hosted runner with other local users somebody else could place a program there that the action would run. GitHub-hosted runners were not affected.
+- With `cli-version: latest`, the default, a step could fail with `curl: (22) ... 403` before it did anything. The newest version was looked up through GitHub's API, which limits anonymous requests per address, and hosted runners share theirs. It is now read from the release page, which has no such limit, and failed downloads are tried again.
 - When more than one trust policy matches the repository, the error says where to find the id to set as `trust-id`. It ended in an empty list before.
 
 ### Documentation

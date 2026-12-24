@@ -103,7 +103,9 @@ for a in "$@"; do
   [[ "${a}" == https://* ]] && url="${a}"
   prev="${a}"
 done
-if [[ "${url}" == */checksums.txt ]]; then
+if [[ "${url}" == */releases/latest ]]; then
+  printf '%s' "${FAKE_LATEST}"
+elif [[ "${url}" == */checksums.txt ]]; then
   sum=$(sha256sum < "${FAKE_RELEASE}" | cut -d' ' -f1)
   for name in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
     echo "${sum}  krakenkey_9.9.9_${name}.tar.gz"
@@ -122,6 +124,17 @@ dir=${found%%|*}
 if [[ "${dir}" == "${tmp}/runner/"* && "${found#*|}" == "${dir}/krakenkey" ]]; then ok "the CLI is installed under RUNNER_TEMP"; else fail "CLI location: ${found}"; fi
 if [[ "$(ls -A "${dir}")" == "krakenkey" ]]; then ok "only the CLI is added to PATH"; else fail "in PATH: $(ls -A "${dir}")"; fi
 if [[ "$(find "${dir%/bin}" -maxdepth 0 -perm 700)" ]]; then ok "its directory is private"; else fail "its directory is not private"; fi
+
+# --- cli-version: latest ---------------------------------------------------
+install_latest() {
+  (
+    export PATH="${tmp}/curl:${PATH}" FAKE_RELEASE="${tmp}/release.tar.gz" RUNNER_TEMP="${tmp}/runner"
+    export FAKE_LATEST="$1" INPUT_CLI_VERSION=latest
+    download_cli
+  ) 2>&1
+}
+if log=$(install_latest https://github.com/KrakenKey/cli/releases/tag/v9.9.9) && [[ "${log}" == *"krakenkey-cli v9.9.9"* ]]; then ok "latest is the newest release"; else fail "latest: ${log}"; fi
+if log=$(install_latest ""); then fail "an unknown latest release was accepted"; elif [[ "${log}" == *"set cli-version"* ]]; then ok "an unknown latest release is explained"; else fail "message: ${log}"; fi
 
 if [[ ${failures} -gt 0 ]]; then
   echo "${failures} failure(s)"
